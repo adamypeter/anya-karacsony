@@ -23,6 +23,18 @@ Itt hagyod jóvá a feladatokat, adsz segítséget, látod a megoldókulcsot, ny
 
 A játék előtt érdemes egy próbakört menni, utána **Játék újraindítása**.
 
+## Két készülék (kivetítő és játékmester)
+
+1. A kivetített gépen vagy az ünnepelt kezében lévő eszközön nyisd meg a játék linkjét.
+2. A játékmester a saját telefonján ugyanazt a linket nyitja meg `?jm` végződéssel, és beírja a PIN-t.
+3. Ha a telefonon "Kapcsolódva" látszik, onnan hagyható jóvá minden. A játékos gépen a ✶ zöldre vált.
+
+Mindkét eszköznek internet kell. A kapcsolat ingyenes, nyilvános MQTT-közvetítőkön megy (EMQX, HiveMQ), ezek rendelkezésre állása nem garantált. Ha nem működik, a ✶ gombbal a játékos gépen is jóváhagyhatsz.
+
+## Segítség és újrakezdés
+
+A feladat alatti **Segítséget kérek** gomb szól a játékmesternek, aki eldönti, megjelenjen-e a segítség. A képernyő alján lévő **Kezdjük elölről** megerősítés után törli a haladást.
+
 ## Testreszabás
 
 - `js/config.js`: PIN, megszólítás, koncertdátum, helyszín, fotó, zenei videó, személyes üzenet. Az üresen hagyott mezők nem jelennek meg.

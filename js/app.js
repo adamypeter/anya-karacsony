@@ -9,13 +9,18 @@
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   /* ---------- állapot ---------- */
-  const fresh = () => ({ screen: "start", task: 0, awarded: {}, answers: {}, waiting: {}, hints: {}, retry: {}, timers: {}, choir: [], opened: true });
+  const fresh = () => ({ screen: "start", task: 0, awarded: {}, answers: {}, waiting: {}, hints: {}, asked: {}, retry: {}, timers: {}, choir: [], opened: true });
+  const JM = new URLSearchParams(location.search).has("jm"); // játékmester a saját készülékén
   let S = fresh();
-  try {
+  if (!JM) try {
     const saved = JSON.parse(localStorage.getItem(KEY));
     if (saved && typeof saved === "object") S = Object.assign(fresh(), saved);
   } catch (e) { /* sérült vagy nem elérhető tárhely: új játék */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* privát mód */ } };
+  const save = () => {
+    if (JM) return; // a játékmester csak tükrözi a játékos állapotát
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* privát mód */ }
+    publishState();
+  };
 
   /* ---------- segédek ---------- */
   // egy feladat részei: a könyveknél három, máshol egy
@@ -71,6 +76,7 @@
     document.body.dataset.screen = S.screen;
     ({ start, task, success, final, reveal }[S.screen] || start)();
     const el = app.firstElementChild;
+    if (S.screen !== "start") el.insertAdjacentHTML("beforeend", '<button type="button" class="restart" data-act="restart">Kezdjük elölről</button>');
     if (keepScroll) el.classList.add("still"); else scrollTo(0, 0);
   }
 
@@ -125,6 +131,14 @@
     }
   }
 
+  function helpHtml(i) {
+    const q = Q[i];
+    const open = q.books ? q.books.some((_, k) => !S.hints[i + "-" + k] && !S.awarded[i + "-" + k]) : q.hint && !S.hints[i];
+    if (!open) return "";
+    return S.asked[i] ? '<p class="notice" role="status">Szóltunk a játékmesternek, hogy segítséget kérsz.</p>'
+      : '<button class="btn ghost" data-act="ask">Segítséget kérek</button>';
+  }
+
   function task() {
     const i = S.task, q = Q[i];
     if (isDone(i)) { S.screen = "success"; return success(); }
@@ -141,9 +155,10 @@
         ${q.books ? "" : (q.inputs || []).map((d, k) => inputHtml(i, k, d)).join("")}
         ${S.hints[i] && q.hint ? `<p class="hint">Segítség: ${esc(q.hint)}</p>` : ""}
       </article>
+      ${helpHtml(i)}
       ${S.retry[i] ? '<p class="notice" role="status">A zsűri szerint még nem az igazi. Próbáld újra!</p>' : ""}
       ${S.waiting[i]
-        ? '<div class="wait" role="status"><p>Leadva! Most a játékmester dönt.</p><button class="btn ghost" data-act="gm">Játékmester, rajtad a sor</button></div>'
+        ? `<div class="wait" role="status"><p>Leadva! Most a játékmester dönt.</p>${C.remote ? "" : '<button class="btn ghost" data-act="gm">Játékmester, rajtad a sor</button>'}</div>`
         : '<button class="btn" data-act="answer">Válaszoltam / Teljesítettem</button>'}
     </section>`;
     if (q.seconds) runTimer(i);
@@ -251,11 +266,11 @@
       <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, "✕"].map((k) => `<button type="button" data-act="key" data-v="${k}">${k}</button>`).join("")}</div>`);
   }
   function pressKey(k) {
-    if (k === "✕") return closeModal();
+    if (k === "✕") return JM ? undefined : closeModal();
     pin = k === "⌫" ? pin.slice(0, -1) : (pin + k).slice(0, 4);
     $(".dots", modal).textContent = "●".repeat(pin.length) + "○".repeat(4 - pin.length);
     if (pin.length === 4) {
-      if (pin === String(C.pin)) { gmOpen = true; showGM(); }
+      if (pin === String(C.pin)) { gmOpen = true; if (JM) { closeModal(); gmOpen = true; } showGM(); }
       else { pin = ""; $(".dots", modal).textContent = "Nem jó kód"; }
     }
   }
@@ -286,6 +301,7 @@
     if (playing) {
       const ans = answersOf(i);
       current = `<h3>${i + 1}. ${esc(q.title)}</h3>
+        ${S.asked[i] ? '<p class="notice" role="status"><b>Segítséget kér!</b> A lenti gombbal jelenítheted meg.</p>' : ""}
         <dl><dt>Helyes megoldás</dt><dd>${esc(q.solution)}${lines(q)}</dd>
         <dt>Teljesítési feltétel</dt><dd>${esc(q.condition)}</dd>
         <dt>Jutalombetűk</dt><dd>${rw(q.rewards)}</dd>
@@ -302,9 +318,12 @@
           ${q.hint ? `<button class="btn ghost" data-act="hint" data-v="${i}">${S.hints[i] ? "Segítség elrejtése" : "Segítség megjelenítése"}</button><p class="small-note">Segítség: ${esc(q.hint)}</p>` : ""}`;
       }
     }
-    const scroll = $(".sheet", modal)?.scrollTop || 0;
-    openModal(`<h2>Játékmesteri nézet</h2>
-      <button class="btn ghost" data-act="close">Vissza a játékhoz</button>
+    const scroll = JM ? scrollY : $(".sheet", modal)?.scrollTop || 0;
+    const opened = $$("details", JM ? app : modal).map((d) => d.open);
+    const head = JM ? `<p class="link ${live() ? "on" : ""}" role="status">${live() ? "● Kapcsolódva a játékos géphez" : "○ Keresem a játékos gépet…"}</p>` : '<button class="btn ghost" data-act="close">Vissza a játékhoz</button>';
+    if (JM && !live()) current = "<p>Nyisd meg a játékot a másik gépen, és hagyd nyitva ezt az oldalt is.</p>";
+    const html = `<h2>Játékmesteri nézet</h2>
+      ${head}
       ${current}
       <h3>Állás: ${count()}/${TOTAL} betű</h3>
       <ul class="status">${Q.map((x, k) => `<li class="${isDone(k) ? "ok" : ""}">${isDone(k) ? "✓" : "○"} ${k + 1}. ${esc(x.title)}${x.books && !isDone(k) ? ` (${x.books.filter((_, b) => S.awarded[k + "-" + b]).length}/3)` : ""}</li>`).join("")}</ul>
@@ -315,12 +334,15 @@
         <button class="btn small" data-act="print" data-v="sheet">Üres megfejtőlap</button>
         <button class="btn small" data-act="print" data-v="cards">17 betűkártya</button>
         <button class="btn small" data-act="print" data-v="key">Játékmesteri megoldókulcs</button></details>
-      <button class="btn danger" data-act="reset">Játék újraindítása</button>`);
-    $(".sheet", modal).scrollTop = scroll;
+      <button class="btn danger" data-act="reset">Játék újraindítása</button>`;
+    if (JM) app.innerHTML = `<section class="screen still">${html}</section>`;
+    else openModal(html);
+    $$("details", JM ? app : modal).forEach((d, k) => (d.open = !!opened[k]));
+    if (JM) scrollTo(0, scroll); else $(".sheet", modal).scrollTop = scroll;
   }
 
   function award(id) {
-    if (!gmOpen || S.screen !== "task" || S.awarded[id]) return;
+    if (S.screen !== "task" || S.awarded[id]) return;
     const i = S.task;
     const p = parts(i).find((x) => x.id === id);
     if (!p) return;
@@ -424,18 +446,40 @@
     },
     tReset() { S.timers[S.task] = { left: Q[S.task].seconds * 1000, end: 0 }; save(); runTimerAgain(); },
     gm: showPin,
+    ask() { S.asked[S.task] = true; save(); render(true); },
+    restart() { if (confirm("Biztosan elölről kezditek? Az eddig megszerzett betűk törlődnek.")) doReset(); },
     close: closeModal,
     key: pressKey,
-    award,
-    retry() { if (!gmOpen) return; const i = S.task; S.retry[i] = true; delete S.waiting[i]; save(); closeModal(); render(true); },
-    hint(id) { if (!gmOpen) return; S.hints[id] = !S.hints[id]; const shown = S.hints[id]; save(); render(true); if (shown) closeModal(); else showGM(); },
+    award(id) { if (!gmOpen) return; if (JM) return command("award", id); award(id); },
+    retry() { if (!gmOpen) return; if (JM) return command("retry"); doRetry(); closeModal(); },
+    hint(id) {
+      if (!gmOpen) return;
+      const on = !S.hints[id];
+      if (JM) return command("hint", id, on);
+      doHint(id, on);
+      if (on) closeModal(); else showGM();
+    },
     print(v) { if (gmOpen) print(v); },
     reset() {
       if (!gmOpen || !confirm("Biztosan újraindítod a játékot? Minden eddigi haladás törlődik.")) return;
-      try { localStorage.removeItem(KEY); } catch (e) { /* nincs mit törölni */ }
-      S = fresh(); pendingNew = []; closeModal(); render();
+      if (JM) return command("reset");
+      closeModal(); doReset();
     }
   };
+  function doRetry() {
+    const i = S.task;
+    if (S.screen !== "task") return;
+    S.retry[i] = true; delete S.waiting[i]; save(); render(true);
+  }
+  function doHint(id, on) {
+    S.hints[id] = on;
+    if (on) delete S.asked[String(id).split("-")[0]];
+    save(); render(true);
+  }
+  function doReset() {
+    try { localStorage.removeItem(KEY); } catch (e) { /* nincs mit törölni */ }
+    S = fresh(); pendingNew = []; render(); save();
+  }
   function runTimerAgain() { clearInterval(timerTick); runTimer(S.task); }
 
   document.addEventListener("click", (e) => {
@@ -448,12 +492,83 @@
   });
   document.addEventListener("keydown", (e) => {
     if (modal.hidden) return;
-    if (e.key === "Escape") closeModal();
+    if (e.key === "Escape" && !JM) closeModal();
     else if ($(".pad", modal) && (/^\d$/.test(e.key) || e.key === "Backspace")) pressKey(e.key === "Backspace" ? "⌫" : e.key);
   });
   $("#boardBtn").addEventListener("click", showBoard);
-  $("#gmBtn").addEventListener("click", showPin);
+  $("#gmBtn").addEventListener("click", () => {
+    if (!C.remote || confirm("Ez a képernyő a megoldásokat is mutatja. Ha van külön játékmesteri telefon, azt használd. Mégis megnyitod itt?")) showPin();
+  });
+
+  /* ---------- kapcsolat a két készülék között (nyilvános MQTT-közvetítők) ---------- */
+  const rand = () => Math.random().toString(36).slice(2, 10);
+  let me = rand();
+  if (!JM) try { me = localStorage.getItem(KEY + "-id") || me; localStorage.setItem(KEY + "-id", me); } catch (e) { /* privát mód */ }
+  const links = [], seen = new Set();
+  let player = "", lastSeen = 0, lastGm = 0, lastSnap = "", sendTimer = 0;
+  const live = () => Date.now() - lastSeen < 13000;
+
+  function send(channel, msg) {
+    const data = JSON.stringify(msg);
+    links.forEach((c) => c.connected && c.publish(C.room + "/" + channel, data));
+  }
+  function publishState() {
+    if (JM || !C.remote) return;
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(() => send("state", { from: me, S }), 250);
+  }
+  function command(type, id, on) { send("cmd", { n: rand(), to: player, type, id, on }); }
+
+  function receive(channel, m) {
+    if (JM && channel === "state") {
+      // ha több játékos gép is nyitva van, az elsőhöz tartunk, amíg él
+      if (m.from !== player && live()) return;
+      const wasLive = live(), snap = JSON.stringify(m.S);
+      player = m.from; lastSeen = Date.now();
+      if (snap === lastSnap && wasLive) return;
+      lastSnap = snap; S = Object.assign(fresh(), m.S);
+      if (gmOpen) showGM();
+    }
+    if (!JM && channel === "cmd") {
+      lastGm = Date.now(); dot();
+      if (m.type === "hello") return publishState();
+      if (m.to !== me || seen.has(m.n)) return;
+      seen.add(m.n);
+      if (m.type === "award") award(m.id);
+      if (m.type === "retry") doRetry();
+      if (m.type === "hint") doHint(m.id, !!m.on);
+      if (m.type === "reset") { closeModal(); doReset(); }
+    }
+  }
+  const dot = () => $("#gmBtn").classList.toggle("on", Date.now() - lastGm < 13000);
+
+  function connect() {
+    if (!C.remote || !window.mqtt) return;
+    (C.brokers || []).forEach((url) => {
+      const c = window.mqtt.connect(url, { clientId: "akk-" + rand(), reconnectPeriod: 2000, connectTimeout: 8000 });
+      links.push(c);
+      c.on("connect", () => {
+        c.subscribe(C.room + "/" + (JM ? "state" : "cmd"));
+        if (JM) command("hello"); else publishState();
+      });
+      c.on("message", (topic, data) => {
+        try { receive(topic.split("/").pop(), JSON.parse(data.toString())); } catch (e) { console.warn(e); }
+      });
+      c.on("error", () => { /* újrapróbálja */ });
+    });
+    let was = false;
+    setInterval(() => {
+      if (!JM) return dot();
+      command("hello");
+      if (was !== live()) { was = live(); if (gmOpen) showGM(); }
+    }, 4000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (JM) command("hello"); else publishState(); } });
+  }
 
   snow();
-  render();
+  if (JM) {
+    document.body.classList.add("jm");
+    showPin();
+  } else render();
+  connect();
 })();

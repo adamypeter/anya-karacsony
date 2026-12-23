@@ -19,6 +19,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 #bar button{font:600 16px var(--sans);color:inherit;background:none;border:0;min-height:44px;padding:0 8px;cursor:pointer}
 #bar b{color:#e4c98f;margin-left:4px}
 #gmBtn{opacity:.45;min-width:44px}
+#gmBtn.on{color:#8fd19e;opacity:1}
+body.jm #bar,body.jm #snow{display:none}
+body.jm #modal{background:var(--paper)}
+.link{font-weight:600;color:var(--wine)}.link.on{color:var(--green)}
 #app{position:relative;z-index:2;max-width:680px;margin:0 auto;padding:20px 16px calc(48px + env(safe-area-inset-bottom))}
 .screen{animation:rise .5s ease both}
 .screen.still{animation:none}
@@ -47,6 +51,7 @@ textarea{resize:vertical}
 .btn.ghost{background:transparent;color:var(--green);border-color:var(--green);box-shadow:none}
 .btn.small{min-height:46px;font-size:16px;padding:8px 14px}
 .btn.danger{background:none;color:var(--wine);border-color:var(--wine);box-shadow:none;margin-top:28px}
+.restart{display:block;margin:28px auto 0;min-height:44px;background:none;border:0;font:400 16px var(--sans);color:inherit;opacity:.65;text-decoration:underline;cursor:pointer}
 .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 150px}
 .notice,.hint{background:#f3e7cb;border-left:4px solid var(--gold);padding:10px 14px;border-radius:4px}
 .wait{text-align:center;font:italic 500 22px var(--serif)}
