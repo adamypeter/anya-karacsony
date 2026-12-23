@@ -320,7 +320,7 @@
     }
     const scroll = JM ? scrollY : $(".sheet", modal)?.scrollTop || 0;
     const opened = $$("details", JM ? app : modal).map((d) => d.open);
-    const head = JM ? `<p class="link ${live() ? "on" : ""}" role="status">${live() ? "● Kapcsolódva a játékos géphez" : "○ Keresem a játékos gépet…"}</p>` : '<button class="btn ghost" data-act="close">Vissza a játékhoz</button>';
+    const head = JM ? `<p class="link ${live() ? "on" : ""}" role="status">${live() ? "● Kapcsolódva, gép: " + code(player) : "○ Keresem a játékos gépet…"}</p>${others().length > 1 ? `<div class="notice">Több játékos gép van nyitva. Válaszd azt, amelyiknek a kódja a képernyőjén látszik, a többit zárd be.<div class="row">${others().map((id) => `<button class="btn small ${id === player ? "" : "ghost"}" data-act="choose" data-v="${esc(id)}">${esc(code(id))}</button>`).join("")}</div></div>` : ""}` : '<button class="btn ghost" data-act="close">Vissza a játékhoz</button>';
     if (JM && !live()) current = "<p>Nyisd meg a játékot a másik gépen, és hagyd nyitva ezt az oldalt is.</p>";
     const html = `<h2>Játékmesteri nézet</h2>
       ${head}
@@ -446,6 +446,7 @@
     },
     tReset() { S.timers[S.task] = { left: Q[S.task].seconds * 1000, end: 0 }; save(); runTimerAgain(); },
     gm: showPin,
+    choose(id) { if (!alive(id)) return; player = id; S = Object.assign(fresh(), JSON.parse(players[id].snap)); showGM(); },
     ask() { S.asked[S.task] = true; save(); render(true); },
     restart() { if (confirm("Biztosan elölről kezditek? Az eddig megszerzett betűk törlődnek.")) doReset(); },
     close: closeModal,
@@ -505,8 +506,12 @@
   let me = rand();
   if (!JM) try { me = localStorage.getItem(KEY + "-id") || me; localStorage.setItem(KEY + "-id", me); } catch (e) { /* privát mód */ }
   const links = [], seen = new Set();
-  let player = "", lastSeen = 0, lastGm = 0, lastSnap = "", sendTimer = 0;
-  const live = () => Date.now() - lastSeen < 13000;
+  const players = {}; // a játékmester által látott játékos gépek
+  let player = "", lastGm = 0, lastList = "", sendTimer = 0;
+  const alive = (id) => !!players[id] && Date.now() - players[id].at < 13000;
+  const live = () => alive(player);
+  const code = (id) => id.slice(-4).toUpperCase();
+  const others = () => Object.keys(players).filter(alive).sort();
 
   function send(channel, msg) {
     const data = JSON.stringify(msg);
@@ -521,13 +526,14 @@
 
   function receive(channel, m) {
     if (JM && channel === "state") {
-      // ha több játékos gép is nyitva van, az elsőhöz tartunk, amíg él
-      if (m.from !== player && live()) return;
-      const wasLive = live(), snap = JSON.stringify(m.S);
-      player = m.from; lastSeen = Date.now();
-      if (snap === lastSnap && wasLive) return;
-      lastSnap = snap; S = Object.assign(fresh(), m.S);
-      if (gmOpen) showGM();
+      const snap = JSON.stringify(m.S), was = alive(m.from), changed = !players[m.from] || players[m.from].snap !== snap;
+      players[m.from] = { snap, at: Date.now() };
+      if (!live()) player = m.from;
+      const list = others().join();
+      if (m.from === player) S = Object.assign(fresh(), m.S);
+      const redraw = list !== lastList || (m.from === player && (changed || !was));
+      lastList = list;
+      if (redraw && gmOpen) showGM();
     }
     if (!JM && channel === "cmd") {
       lastGm = Date.now(); dot();
@@ -540,7 +546,12 @@
       if (m.type === "reset") { closeModal(); doReset(); }
     }
   }
-  const dot = () => $("#gmBtn").classList.toggle("on", Date.now() - lastGm < 13000);
+  // a játékos gépen látszik a saját kódja és hogy van-e játékmester
+  function dot() {
+    const on = Date.now() - lastGm < 13000, net = links.some((c) => c.connected);
+    $("#gmBtn").classList.toggle("on", on);
+    $("#linkState").textContent = "Gép: " + code(me) + " · " + (!net ? "nincs hálózati kapcsolat" : on ? "játékmester kapcsolódva" : "játékmesterre vár");
+  }
 
   function connect() {
     if (!C.remote || !window.mqtt) return;
@@ -557,10 +568,12 @@
       c.on("error", () => { /* újrapróbálja */ });
     });
     let was = false;
+    if (!JM) dot();
     setInterval(() => {
       if (!JM) return dot();
       command("hello");
-      if (was !== live()) { was = live(); if (gmOpen) showGM(); }
+      const now = live() + others().join();
+      if (was !== now) { was = now; lastList = others().join(); if (gmOpen) showGM(); }
     }, 4000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (JM) command("hello"); else publishState(); } });
   }
